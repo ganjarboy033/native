@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,6 +24,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,7 +78,7 @@ private fun ZoomableImage(item: MediaItem, onTap: () -> Unit) {
 }
 
 @Composable
-fun MediaViewer(items: List<MediaItem>, startIndex: Int, onClose: () -> Unit) {
+fun MediaViewer(items: List<MediaItem>, startIndex: Int, onClose: () -> Unit, onUpload: ((MediaItem) -> Unit)? = null) {
     val t = Nx.tokens
     val pager = rememberPagerState(initialPage = startIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))) { items.size }
     var chrome by remember { mutableStateOf(true) }
@@ -104,7 +106,23 @@ fun MediaViewer(items: List<MediaItem>, startIndex: Int, onClose: () -> Unit) {
                 Text(
                     "${pager.currentPage + 1} / ${items.size}", color = Color.White,
                     fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                    modifier = Modifier.weight(1f),
                 )
+                if (onUpload != null) {
+                    GlassSurface(
+                        Modifier.height(46.dp), shape = CircleShape, strong = true,
+                        onClick = { items.getOrNull(pager.currentPage)?.let(onUpload) },
+                    ) {
+                        Row(
+                            Modifier.height(46.dp).padding(horizontal = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Rounded.Upload, null, tint = t.accent)
+                            Text("Unggah", color = t.palette.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
+                    }
+                }
             }
         }
 

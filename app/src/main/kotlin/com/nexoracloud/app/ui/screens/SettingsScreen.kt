@@ -64,10 +64,10 @@ private val PengaturanRows = listOf(
     SettingRow(Icons.Rounded.Storage, "Memori & Penyimpanan", "Cache & unduhan"),
 )
 private val CloudRows = listOf(
-    SettingRow(Icons.Rounded.Send, "Telegram & Channel", "TDLib, login, indeks channel"),
+    SettingRow(Icons.Rounded.Send, "Telegram & Channel", "Login, tujuan, berkas cloud", route = "cloud"),
     SettingRow(Icons.Rounded.Cloud, "Google Drive & Foto"),
     SettingRow(Icons.Rounded.Code, "GitHub Repository"),
-    SettingRow(Icons.Rounded.SwapVert, "Transfer & Antrean"),
+    SettingRow(Icons.Rounded.SwapVert, "Transfer & Antrean", "Progres unggah & unduh", route = "transfers"),
     SettingRow(Icons.Rounded.ContentCopy, "Deteksi Duplikat"),
     SettingRow(Icons.Rounded.Delete, "Sampah"),
     SettingRow(Icons.Rounded.History, "Riwayat Aktivitas"),

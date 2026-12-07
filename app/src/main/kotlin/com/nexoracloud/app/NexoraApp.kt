@@ -1,6 +1,30 @@
 package com.nexoracloud.app
 
+import android.Manifest
+import android.os.Build
 import android.widget.Toast
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import android.content.pm.PackageManager
+import com.nexoracloud.app.transfer.UploadRequest
+import com.nexoracloud.app.ui.components.GlassSurface
+import com.nexoracloud.app.ui.components.pressable
+import com.nexoracloud.app.ui.screens.ChannelsScreen
+import com.nexoracloud.app.ui.screens.CloudScreen
+import com.nexoracloud.app.ui.screens.TelegramLoginScreen
+import com.nexoracloud.app.ui.screens.TransfersScreen
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,7 +45,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -65,8 +92,16 @@ private data class ViewerState(val items: List<MediaItem>, val index: Int)
 /** Kedalaman layar: menentukan arah transisi (maju = geser dari kanan). */
 private fun depth(key: String) = when (key) {
     "settings" -> 1
-    "appearance" -> 2
+    "appearance", "cloud", "transfers" -> 2
+    "login", "channels" -> 3
     else -> 0
+}
+
+private fun parentOf(route: String) = when (route) {
+    "appearance", "cloud", "transfers" -> "settings"
+    "login", "channels" -> "cloud"
+    "settings" -> ""
+    else -> ""
 }
 
 @Composable
@@ -82,6 +117,34 @@ fun NexoraApp(settings: SettingsStore) {
     var lastViewer by remember { mutableStateOf<ViewerState?>(null) }
     var hasAccess by remember { mutableStateOf(hasMediaAccess(ctx)) }
     val photosGrid = rememberLazyGridState()
+    var selection by remember { mutableStateOf(setOf<Long>()) }
+    val auth by Graph.td.auth.collectAsState()
+
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        // Lanjutkan sesi Telegram yang tersimpan secara otomatis
+        if (settings.hasTelegramCreds) {
+            runCatching { Graph.td.start(settings.apiId.toInt(), settings.apiHash, proxy = settings.proxyConfig()) }
+        }
+    }
+
+    val upload: (List<MediaItem>) -> Unit = { items ->
+        if (!auth.ready) {
+            Toast.makeText(ctx, "Masuk Telegram dulu untuk mengunggah", Toast.LENGTH_SHORT).show()
+            route = "login"
+        } else if (items.isNotEmpty()) {
+            Graph.transfers.enqueueUploads(
+                items.map {
+                    UploadRequest(it.uri, it.name, "Cadangan/${it.bucket}", settings.cloudChatId, it.size)
+                },
+            )
+            Toast.makeText(ctx, "${items.size} berkas masuk antrean unggah", Toast.LENGTH_SHORT).show()
+            selection = emptySet()
+        }
+    }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         hasAccess = hasMediaAccess(ctx)
@@ -91,8 +154,8 @@ fun NexoraApp(settings: SettingsStore) {
     LaunchedEffect(viewer) { if (viewer != null) lastViewer = viewer }
 
     BackHandler(enabled = route.isEmpty() && tab != Tab.PHOTOS) { tab = Tab.PHOTOS }
-    BackHandler(enabled = route == "settings") { route = "" }
-    BackHandler(enabled = route == "appearance") { route = "settings" }
+    BackHandler(enabled = route.isNotEmpty()) { route = parentOf(route) }
+    BackHandler(enabled = selection.isNotEmpty() && route.isEmpty()) { selection = emptySet() }
     BackHandler(enabled = viewer != null) { viewer = null }
 
     val bars = WindowInsets.systemBars.asPaddingValues()
@@ -134,6 +197,10 @@ fun NexoraApp(settings: SettingsStore) {
             when (k) {
                 "settings" -> SettingsScreen(subPadding, onBack = { route = "" }, onRoute = { route = it })
                 "appearance" -> AppearanceScreen(settings, subPadding, onBack = { route = "settings" })
+                "cloud" -> CloudScreen(settings, subPadding, onBack = { route = "settings" }, onRoute = { route = it })
+                "login" -> TelegramLoginScreen(settings, subPadding, onBack = { route = "cloud" }, onDone = { route = "cloud" })
+                "channels" -> ChannelsScreen(settings, subPadding, onBack = { route = "cloud" })
+                "transfers" -> TransfersScreen(subPadding, onBack = { route = "settings" })
                 Tab.SAFE.name -> SafeScreen(contentPadding)
                 Tab.ALBUMS.name -> AlbumsScreen(vm.media, settings.gridColumns, contentPadding, open)
                 Tab.SEARCH.name -> SearchScreen(vm.media, settings.gridColumns, searchPadding, open)
@@ -142,6 +209,9 @@ fun NexoraApp(settings: SettingsStore) {
                     columns = settings.gridColumns, gridState = photosGrid, padding = contentPadding,
                     onRequestAccess = { permLauncher.launch(mediaPermissions()) },
                     onOpen = open,
+                    selected = selection,
+                    onLongPress = { m -> selection = selection + m.id },
+                    onToggle = { m -> selection = if (m.id in selection) selection - m.id else selection + m.id },
                 )
             }
         }
@@ -153,11 +223,43 @@ fun NexoraApp(settings: SettingsStore) {
             enter = fadeIn() + slideInVertically { -it },
             exit = fadeOut() + slideOutVertically { -it },
         ) {
-            GlassTopBar(
-                onSearch = { tab = Tab.SEARCH },
-                onProfile = { route = "settings" },
-                modifier = Modifier.padding(top = bars.calculateTopPadding() + 8.dp).padding(horizontal = 12.dp),
-            )
+            if (selection.isNotEmpty() && tab == Tab.PHOTOS) {
+                GlassSurface(
+                    Modifier.padding(top = bars.calculateTopPadding() + 8.dp).padding(horizontal = 12.dp)
+                        .fillMaxWidth().height(56.dp),
+                    shape = CircleShape, strong = true,
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(44.dp).pressable { selection = emptySet() },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Rounded.Close, "Batal", tint = t.palette.text) }
+                        Text(
+                            "${selection.size} dipilih", color = t.palette.text, fontWeight = FontWeight.ExtraBold,
+                            fontSize = 17.sp, modifier = Modifier.weight(1f).padding(start = 6.dp),
+                        )
+                        Row(
+                            Modifier.height(42.dp).clip(CircleShape).background(t.accent)
+                                .pressable { upload(vm.media.filter { it.id in selection }) }
+                                .padding(horizontal = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Rounded.Upload, null, tint = androidx.compose.ui.graphics.Color.White)
+                            Text("Unggah", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            } else {
+                GlassTopBar(
+                    onSearch = { tab = Tab.SEARCH },
+                    onProfile = { route = "settings" },
+                    modifier = Modifier.padding(top = bars.calculateTopPadding() + 8.dp).padding(horizontal = 12.dp),
+                )
+            }
         }
 
         // Kapsul navigasi kaca melayang
@@ -181,7 +283,7 @@ fun NexoraApp(settings: SettingsStore) {
             enter = fadeIn(tween(220)) + scaleIn(spring(dampingRatio = 0.8f, stiffness = 350f), initialScale = 0.9f),
             exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.95f),
         ) {
-            (viewer ?: lastViewer)?.let { v -> MediaViewer(v.items, v.index, onClose = { viewer = null }) }
+            (viewer ?: lastViewer)?.let { v -> MediaViewer(v.items, v.index, onClose = { viewer = null }, onUpload = { m -> upload(listOf(m)) }) }
         }
     }
 }

@@ -20,6 +20,9 @@ fun PhotosScreen(
     padding: PaddingValues,
     onRequestAccess: () -> Unit,
     onOpen: (List<MediaItem>, Int) -> Unit,
+    selected: Set<Long> = emptySet(),
+    onLongPress: ((MediaItem) -> Unit)? = null,
+    onToggle: ((MediaItem) -> Unit)? = null,
 ) {
     when {
         !hasAccess -> EmptyState(
@@ -37,6 +40,9 @@ fun PhotosScreen(
             state = gridState,
             modifier = Modifier,
             onOpen = { onOpen(media, it) },
+            selected = selected,
+            onLongPress = onLongPress,
+            onToggle = onToggle,
         )
     }
 }

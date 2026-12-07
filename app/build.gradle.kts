@@ -14,7 +14,8 @@ android {
         targetSdk = 35
         versionCode = 3
         versionName = "6.0.0-native"
-        // Saat TDLib (libtdjni.so) dipindah: tambahkan  ndk { abiFilters += "arm64-v8a" }
+        // libtdjni.so hanya tersedia untuk arm64-v8a (lihat scripts/fetch-tdlib.sh)
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     buildTypes {
@@ -56,5 +57,10 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("com.google.android.material:material:1.12.0") // tema XML Material3 saja
 
-    // TDLib (nanti): implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.jar"))))
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("com.google.zxing:core:3.5.3") // render QR login Telegram
+
+    // TDLib prebuilt: app/libs/classes3.jar  +  app/src/main/jniLibs/arm64-v8a/libtdjni.so
+    // Unduh dengan:  ./scripts/fetch-tdlib.sh
+    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.jar"))))
 }

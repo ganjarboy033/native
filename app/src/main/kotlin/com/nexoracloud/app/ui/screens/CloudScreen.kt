@@ -1,0 +1,277 @@
+package com.nexoracloud.app.ui.screens
+
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nexoracloud.app.Graph
+import com.nexoracloud.app.data.SettingsStore
+import com.nexoracloud.app.data.tdlib.CloudFile
+import com.nexoracloud.app.transfer.UploadRequest
+import com.nexoracloud.app.ui.components.GlassSurface
+import com.nexoracloud.app.ui.components.PrimaryButton
+import com.nexoracloud.app.ui.components.pressable
+import com.nexoracloud.app.ui.components.staggerIn
+import com.nexoracloud.app.ui.theme.Nx
+import com.nexoracloud.app.util.humanSize
+import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
+
+private fun iconFor(mime: String): ImageVector = when {
+    mime.startsWith("image/") -> Icons.Rounded.Image
+    mime.startsWith("video/") -> Icons.Rounded.Videocam
+    mime.startsWith("audio/") -> Icons.Rounded.MusicNote
+    else -> Icons.AutoMirrored.Rounded.InsertDriveFile
+}
+
+private fun queryName(ctx: android.content.Context, uri: Uri): Pair<String, Long> {
+    var name = uri.lastPathSegment ?: "file"
+    var size = 0L
+    runCatching {
+        ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                c.getString(0)?.let { name = it }
+                size = c.getLong(1)
+            }
+        }
+    }
+    return name to size
+}
+
+@Composable
+fun CloudScreen(
+    settings: SettingsStore,
+    padding: PaddingValues,
+    onBack: () -> Unit,
+    onRoute: (String) -> Unit,
+) {
+    val t = Nx.tokens
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val auth by Graph.td.auth.collectAsState()
+    val tick by Graph.transfers.changeTick.collectAsState()
+    val transfers by Graph.transfers.transfers.collectAsState()
+
+    var files by remember { mutableStateOf<List<CloudFile>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
+    var pendingDelete by remember { mutableStateOf<CloudFile?>(null) }
+
+    LaunchedEffect(auth.ready, settings.cloudChatId, tick, reload) {
+        if (!auth.ready) { files = emptyList(); return@LaunchedEffect }
+        loading = true
+        error = null
+        try {
+            files = Graph.td.getChatHistory(settings.cloudChatId, 400)
+        } catch (e: Exception) {
+            error = e.message
+        } finally {
+            loading = false
+        }
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            val reqs = uris.map { u ->
+                val (n, s) = queryName(ctx, u)
+                UploadRequest(u, n, "", settings.cloudChatId, s)
+            }
+            Graph.transfers.enqueueUploads(reqs)
+            Toast.makeText(ctx, "${reqs.size} berkas masuk antrean unggah", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = padding.calculateBottomPadding()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item { ScreenHeader("Telegram & Channel", onBack) }
+
+        item {
+            GlassSurface(Modifier.fillMaxWidth().staggerIn(0)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Box(
+                            Modifier.size(52.dp).clip(CircleShape).background(t.accent.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Rounded.CloudDone, null, tint = t.accent) }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (auth.ready) auth.displayName.ifEmpty { "Terhubung" } else "Belum terhubung",
+                                color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp,
+                            )
+                            Text(
+                                if (auth.ready) listOf(auth.username, auth.phone).filter { it.isNotEmpty() }.joinToString(" • ")
+                                else "Masuk Telegram untuk mulai mengunggah",
+                                color = t.palette.muted, fontSize = 13.sp,
+                            )
+                        }
+                    }
+                    if (!auth.ready) {
+                        PrimaryButton("Masuk Telegram", { onRoute("login") })
+                    } else {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Tujuan penyimpanan", color = t.palette.muted, fontSize = 12.sp)
+                                Text(settings.cloudChatTitle, color = t.palette.text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Box(
+                                Modifier.clip(CircleShape).background(t.accent.copy(alpha = 0.16f))
+                                    .pressable { onRoute("channels") }.padding(horizontal = 16.dp, vertical = 10.dp),
+                            ) { Text("Ganti", color = t.accent, fontWeight = FontWeight.Bold) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PrimaryButton("Unggah berkas", { picker.launch(arrayOf("*/*")) }, Modifier.weight(1f))
+                            PrimaryButton(
+                                "Keluar",
+                                { scope.launch { runCatching { Graph.td.logout() } } },
+                                Modifier.weight(0.6f), tonal = true,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (auth.ready) {
+            val active = transfers.count { it.active }
+            if (active > 0) {
+                item {
+                    GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), onClick = { onRoute("transfers") }) {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CircularProgressIndicator(Modifier.size(22.dp), color = t.accent, strokeWidth = 2.5.dp)
+                            Text("$active transfer berjalan — ketuk untuk melihat", color = t.palette.text, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+
+            item {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Berkas di Cloud (${files.size})", color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Box(Modifier.size(40.dp).clip(CircleShape).pressable { reload++ }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Refresh, "Muat ulang", tint = t.palette.muted)
+                    }
+                }
+            }
+
+            if (loading && files.isEmpty()) {
+                item { Box(Modifier.fillMaxWidth().padding(36.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = t.accent) } }
+            }
+            error?.let { msg ->
+                item { Text(msg, color = Color(0xFFDC2626), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp)) }
+            }
+            if (!loading && error == null && files.isEmpty()) {
+                item {
+                    Text(
+                        "Belum ada berkas. Unggah dari sini, atau tekan lama foto di tab Foto lalu pilih Unggah.",
+                        color = t.palette.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                    )
+                }
+            }
+            itemsIndexed(files, key = { _, f -> f.messageId }) { i, f ->
+                GlassSurface(Modifier.fillMaxWidth().staggerIn(i), shape = RoundedCornerShape(20.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(t.accent.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(iconFor(f.mime), null, tint = t.accent) }
+                        Column(Modifier.weight(1f)) {
+                            Text(f.name, color = t.palette.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                listOf(humanSize(f.sizeBytes), DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(f.dateMs)), f.folder.ifEmpty { "/" }).joinToString(" • "),
+                                color = t.palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Box(
+                            Modifier.size(44.dp).clip(CircleShape).pressable {
+                                Graph.transfers.enqueueDownload(f)
+                                Toast.makeText(ctx, "Mengunduh ${f.name}", Toast.LENGTH_SHORT).show()
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Rounded.Download, "Unduh", tint = t.accent) }
+                        Box(Modifier.size(44.dp).clip(CircleShape).pressable { pendingDelete = f }, contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Delete, "Hapus", tint = t.palette.muted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pendingDelete?.let { f ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Hapus dari Cloud?") },
+            text = { Text("\"${f.name}\" akan dihapus permanen dari channel Telegram.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = null
+                    scope.launch {
+                        try {
+                            Graph.td.deleteMessages(settings.cloudChatId, listOf(f.messageId))
+                            files = files.filterNot { it.messageId == f.messageId }
+                        } catch (e: Exception) {
+                            Toast.makeText(ctx, e.message ?: "Gagal menghapus", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }) { Text("Hapus", color = Color(0xFFDC2626)) }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Batal") } },
+        )
+    }
+}

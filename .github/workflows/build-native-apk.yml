@@ -24,6 +24,8 @@ jobs:
           SDKMGR="$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f | head -n 1)"
           yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
           "$SDKMGR" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Fetch prebuilt TDLib (classes3.jar + libtdjni.so)
+        run: bash scripts/fetch-tdlib.sh
       - name: Build debug APK
         run: |
           chmod +x gradlew
