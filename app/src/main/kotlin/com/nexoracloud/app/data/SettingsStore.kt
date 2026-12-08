@@ -18,11 +18,17 @@ class SettingsStore(context: Context) {
         runCatching { parse(sp.getString(key, default.name) ?: default.name) }.getOrDefault(default)
 
     var themeId by mutableStateOf(readEnum("theme", UiThemeId.LIQUID) { UiThemeId.valueOf(it) }); private set
+    @set:JvmName("assignDarkMode")
     var darkMode by mutableStateOf(readEnum("dark", DarkMode.SYSTEM) { DarkMode.valueOf(it) }); private set
+    @set:JvmName("assignMotion")
     var motion by mutableStateOf(readEnum("motion", MotionLevel.PREMIUM) { MotionLevel.valueOf(it) }); private set
+    @set:JvmName("assignAnimatedBg")
     var animatedBg by mutableStateOf(sp.getBoolean("animbg", true)); private set
+    @set:JvmName("assignNavLabels")
     var navLabels by mutableStateOf(sp.getBoolean("navlabels", true)); private set
+    @set:JvmName("assignGridColumns")
     var gridColumns by mutableStateOf(sp.getInt("cols", 3)); private set
+    @set:JvmName("assignCardAlpha")
     var cardAlpha by mutableStateOf(sp.getFloat("alpha", 0.62f)); private set
 
     // --- Penyimpanan kunci-nilai generik (Drive, GitHub, auto-backup, dll) ---
