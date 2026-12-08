@@ -21,6 +21,28 @@ import android.content.pm.PackageManager
 import com.nexoracloud.app.transfer.UploadRequest
 import com.nexoracloud.app.ui.components.GlassSurface
 import com.nexoracloud.app.ui.components.pressable
+import com.nexoracloud.app.data.backup.AutoBackup
+import com.nexoracloud.app.ui.screens.ActivityScreen
+import com.nexoracloud.app.ui.screens.BackupScreen
+import com.nexoracloud.app.ui.screens.DuplicatesScreen
+import com.nexoracloud.app.ui.screens.GeneralScreen
+import com.nexoracloud.app.ui.screens.SourcesScreen
+import com.nexoracloud.app.ui.screens.StorageScreen
+import com.nexoracloud.app.ui.screens.TrashScreen
+import com.nexoracloud.app.ui.components.EmptyState
+import com.nexoracloud.app.ui.components.MeshBackground as LockBackdrop
+import com.nexoracloud.app.util.authenticate
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import android.provider.MediaStore
+import androidx.activity.result.IntentSenderRequest
+import kotlinx.coroutines.launch
 import com.nexoracloud.app.ui.screens.ChannelsScreen
 import com.nexoracloud.app.ui.screens.CloudScreen
 import com.nexoracloud.app.ui.screens.TelegramLoginScreen
@@ -90,17 +112,21 @@ import com.nexoracloud.app.ui.theme.Nx
 private data class ViewerState(val items: List<MediaItem>, val index: Int)
 
 /** Kedalaman layar: menentukan arah transisi (maju = geser dari kanan). */
-private fun depth(key: String) = when (key) {
-    "settings" -> 1
-    "appearance", "cloud", "transfers" -> 2
-    "login", "channels" -> 3
+private val subRoutes = setOf(
+    "appearance", "cloud", "transfers", "sources", "duplicates", "trash", "activity", "storage",
+    "backup", "general", "behavior", "privacy", "memory", "about",
+)
+
+private fun depth(key: String) = when {
+    key == "settings" -> 1
+    key in subRoutes -> 2
+    key == "login" || key == "channels" -> 3
     else -> 0
 }
 
-private fun parentOf(route: String) = when (route) {
-    "appearance", "cloud", "transfers" -> "settings"
-    "login", "channels" -> "cloud"
-    "settings" -> ""
+private fun parentOf(route: String) = when {
+    route in subRoutes -> "settings"
+    route == "login" || route == "channels" -> "cloud"
     else -> ""
 }
 
@@ -118,6 +144,15 @@ fun NexoraApp(settings: SettingsStore) {
     var hasAccess by remember { mutableStateOf(hasMediaAccess(ctx)) }
     val photosGrid = rememberLazyGridState()
     var selection by remember { mutableStateOf(setOf<Long>()) }
+    val scope = rememberCoroutineScope()
+    var locked by rememberSaveable { mutableStateOf(settings.bool("app_lock")) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP && settings.bool("app_lock")) locked = true }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    val deleteOriginals = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { vm.refresh() }
     val auth by Graph.td.auth.collectAsState()
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -125,9 +160,36 @@ fun NexoraApp(settings: SettingsStore) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        AutoBackup.apply(ctx, settings)
         // Lanjutkan sesi Telegram yang tersimpan secara otomatis
         if (settings.hasTelegramCreds) {
             runCatching { Graph.td.start(settings.apiId.toInt(), settings.apiHash, proxy = settings.proxyConfig()) }
+        }
+    }
+
+    fun unlockWithBiometric() {
+        (ctx as? FragmentActivity)?.let { act ->
+            authenticate(act, "Buka Nexora Cloud") { ok, err ->
+                if (ok) locked = false
+                else if (err != null && err.contains("belum diatur")) { settings.put("app_lock", false); locked = false }
+            }
+        }
+    }
+    LaunchedEffect(locked) { if (locked) unlockWithBiometric() }
+
+    val toVault: (List<MediaItem>) -> Unit = { items ->
+        scope.launch {
+            var ok = 0
+            items.forEach { m -> try { Graph.vault.add(m.uri); ok++ } catch (e: Exception) { Toast.makeText(ctx, "${m.name}: ${e.message}", Toast.LENGTH_SHORT).show() } }
+            Graph.log.ok("$ok berkas dipindah ke brankas Aman")
+            Toast.makeText(ctx, "$ok berkas dienkripsi ke Aman", Toast.LENGTH_SHORT).show()
+            selection = emptySet()
+            if (ok > 0 && settings.bool("vault_delete_original") && Build.VERSION.SDK_INT >= 30) {
+                runCatching {
+                    val sender = MediaStore.createDeleteRequest(ctx.contentResolver, items.map { it.uri }).intentSender
+                    deleteOriginals.launch(IntentSenderRequest.Builder(sender).build())
+                }
+            }
         }
     }
 
@@ -201,7 +263,14 @@ fun NexoraApp(settings: SettingsStore) {
                 "login" -> TelegramLoginScreen(settings, subPadding, onBack = { route = "cloud" }, onDone = { route = "cloud" })
                 "channels" -> ChannelsScreen(settings, subPadding, onBack = { route = "cloud" })
                 "transfers" -> TransfersScreen(subPadding, onBack = { route = "settings" })
-                Tab.SAFE.name -> SafeScreen(contentPadding)
+                "sources" -> SourcesScreen(settings, subPadding, onBack = { route = "settings" })
+                "duplicates" -> DuplicatesScreen(settings, subPadding, onBack = { route = "settings" })
+                "trash" -> TrashScreen(subPadding, onBack = { route = "settings" })
+                "activity" -> ActivityScreen(subPadding, onBack = { route = "settings" })
+                "storage" -> StorageScreen(settings, subPadding, onBack = { route = "settings" })
+                "backup" -> BackupScreen(settings, subPadding, onBack = { route = "settings" })
+                "general", "behavior", "privacy", "memory", "about" -> GeneralScreen(k, settings, subPadding, onBack = { route = "settings" })
+                Tab.SAFE.name -> SafeScreen(settings, contentPadding)
                 Tab.ALBUMS.name -> AlbumsScreen(vm.media, settings.gridColumns, contentPadding, open)
                 Tab.SEARCH.name -> SearchScreen(vm.media, settings.gridColumns, searchPadding, open)
                 else -> PhotosScreen(
@@ -241,6 +310,17 @@ fun NexoraApp(settings: SettingsStore) {
                             "${selection.size} dipilih", color = t.palette.text, fontWeight = FontWeight.ExtraBold,
                             fontSize = 17.sp, modifier = Modifier.weight(1f).padding(start = 6.dp),
                         )
+                        Row(
+                            Modifier.height(42.dp).clip(CircleShape).background(t.accent.copy(alpha = 0.18f))
+                                .pressable { toVault(vm.media.filter { it.id in selection }) }
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Rounded.Lock, null, tint = t.accent)
+                            Text("Aman", color = t.accent, fontWeight = FontWeight.Bold)
+                        }
+                        Box(Modifier.size(8.dp))
                         Row(
                             Modifier.height(42.dp).clip(CircleShape).background(t.accent)
                                 .pressable { upload(vm.media.filter { it.id in selection }) }
@@ -284,6 +364,14 @@ fun NexoraApp(settings: SettingsStore) {
             exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.95f),
         ) {
             (viewer ?: lastViewer)?.let { v -> MediaViewer(v.items, v.index, onClose = { viewer = null }, onUpload = { m -> upload(listOf(m)) }) }
+        }
+
+        // Kunci aplikasi
+        AnimatedVisibility(visible = locked, enter = fadeIn(), exit = fadeOut()) {
+            Box(Modifier.fillMaxSize()) {
+                LockBackdrop()
+                EmptyState(Icons.Rounded.Lock, "Nexora Cloud terkunci", "Verifikasi dengan sidik jari, wajah, atau kunci layar untuk melanjutkan.", "Buka kunci", onAction = { unlockWithBiometric() })
+            }
         }
     }
 }

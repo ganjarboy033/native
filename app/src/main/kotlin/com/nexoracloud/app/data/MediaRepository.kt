@@ -123,6 +123,7 @@ object ThumbCache {
     }
 
     fun get(key: String): Bitmap? = cache.get(key)
+    fun clear() = cache.evictAll()
 
     @Suppress("DEPRECATION")
     suspend fun load(ctx: Context, item: MediaItem, px: Int): Bitmap? {

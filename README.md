@@ -27,21 +27,27 @@ jadi APK ini menggantikan versi web-wrapper di perangkat.
 | **Upload** | Dari layar Cloud (pilih berkas), dari Foto (tekan lama → pilih banyak → Unggah), atau dari viewer. Folder otomatis `Cadangan/<album>` |
 | **Transfer** | Antrean 2 paralel, progres real-time, batal / ulangi / buka hasil, **foreground service + notifikasi** agar jalan saat app ditutup |
 
-## Belum — pemetaan dari versi web
-| Fitur web | Rencana native |
+## Fitur tambahan di v4 (semua yang sebelumnya "belum")
+| Fitur | Detail |
 |---|---|
-| Google Drive / Foto, GitHub | Repository berbasis OkHttp/HttpURLConnection (logika dari `NexoraCloudHttpPlugin.java` & `cloudApis.ts`) |
-| Auto-backup terjadwal | WorkManager memakai `TransferManager` yang sudah ada |
-| Backup `.nexora` (PBKDF2 + AES-GCM) | `javax.crypto`, format sama agar kompatibel dengan versi web |
-| Duplikat (SHA-256), Sampah, Aktivitas, Storage | Room + layar Compose masing-masing |
-| Aman: enkripsi berkas | Keystore + AES-GCM (sekarang baru gerbang biometrik) |
-| Viewer cloud: pratinjau video/audio/PDF | Media3 ExoPlayer, PdfRenderer |
-| Proxy SOCKS5/MTProto | API sudah ada di `TdRepository.start(proxy=…)`, tinggal UI |
-| Pinch-zoom bebas di viewer | `transformable` + koordinasi dengan pager |
+| Google Drive | Tempel access token → tes koneksi, unggah resumable (stream), unduh, hapus, daftar berkas dengan struktur folder |
+| GitHub | PAT + repo (pilih dari daftar / buat baru), unggah (≤25 MB), unduh, hapus, daftar via git tree |
+| Auto-backup | WorkManager periodik (1–24 jam), Wi-Fi saja / saat mengisi daya, pilih album, tujuan Telegram/Drive/GitHub, catatan berkas yang sudah terunggah, tombol "Cadangkan sekarang" |
+| Backup `.nexora` | Ekspor/pulihkan konfigurasi, format PBKDF2-SHA256 + AES-256-GCM sama dengan web (membaca `secrets`/`tgConfig` dari backup web) |
+| Aman (brankas) | Enkripsi AES-256-GCM per potongan 1 MB, kunci Android Keystore, tambah dari picker atau dari seleksi Foto, pratinjau, kembalikan ke galeri, hapus asli opsional |
+| Duplikat | Cloud (berdasarkan SHA-256 caption) dan perangkat (ukuran → SHA-256), pindah ke sampah / hapus massal |
+| Sampah | Sampah lunak 30 hari untuk berkas Telegram: pulihkan, hapus permanen, kosongkan, auto-purge |
+| Riwayat | Log aktivitas (unggah, unduh, backup, hapus, login) |
+| Storage & Analitik | Ringkasan, bar per jenis, tren 6 bulan, 10 berkas & folder terbesar |
+| Pratinjau | Gambar, video/audio (Media3), PDF (PdfRenderer), teks/kode — dari Cloud dan brankas |
+| Viewer | Pinch-zoom + pan, double-tap, pager terkunci saat zoom |
+| Kunci aplikasi | Biometrik/kunci layar saat dibuka dan setiap kembali dari latar belakang |
+| Pengaturan | Umum, Perilaku, Privasi, Memori (bersihkan cache), Tentang |
 
-Baris di **Pengaturan → Cloud & Alat** yang belum diport masih menampilkan toast.
-
-## Catatan teknis
-- `TdRepository` = port 1:1 dari `NexoraTdlibPlugin.java` (semua pemanggilan `TdApi.*` dipertahankan persis).
-  Jika `classes3.jar` Anda berbeda versi dan ada nama field yang berubah, error kompilasi akan menunjuk baris yang tepat.
-- Kerangka ini ditulis tanpa bisa dikompilasi di sandbox; build pertama mungkin menampilkan beberapa error kecil untuk diperbaiki bersama.
+## Batasan yang perlu diketahui
+- **Google access token berlaku ±1 jam** (sama seperti versi web). Login Google OAuth penuh butuh Client ID Anda sendiri — belum dibuat.
+- GitHub Contents API membatasi ±25 MB per berkas.
+- Pemulihan brankas ke galeri butuh Android 10+. Menghapus foto asli dari galeri (Android 11+) selalu meminta persetujuan sistem.
+- Tampilan "kaca" memakai translusensi + gradien (bukan blur sungguhan) agar ringan di semua perangkat.
+- Kode ditulis tanpa bisa dikompilasi di sandbox; build pertama mungkin menampilkan beberapa error kecil untuk diperbaiki bersama.
+- `TdRepository` = port 1:1 dari `NexoraTdlibPlugin.java`; jika versi `classes3.jar` Anda memakai nama field berbeda, error kompilasi menunjuk barisnya.

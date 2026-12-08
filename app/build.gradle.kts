@@ -59,6 +59,9 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.google.zxing:core:3.5.3") // render QR login Telegram
+    implementation("androidx.work:work-runtime-ktx:2.10.0") // auto-backup terjadwal
+    implementation("androidx.media3:media3-exoplayer:1.5.0") // pratinjau video/audio
+    implementation("androidx.media3:media3-ui:1.5.0")
 
     // TDLib prebuilt: app/libs/classes3.jar  +  app/src/main/jniLibs/arm64-v8a/libtdjni.so
     // Unduh dengan:  ./scripts/fetch-tdlib.sh

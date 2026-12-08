@@ -2,6 +2,7 @@ package com.nexoracloud.app.data
 
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.nexoracloud.app.data.tdlib.ProxyConfig
@@ -23,6 +24,18 @@ class SettingsStore(context: Context) {
     var navLabels by mutableStateOf(sp.getBoolean("navlabels", true)); private set
     var gridColumns by mutableStateOf(sp.getInt("cols", 3)); private set
     var cardAlpha by mutableStateOf(sp.getFloat("alpha", 0.62f)); private set
+
+    // --- Penyimpanan kunci-nilai generik (Drive, GitHub, auto-backup, dll) ---
+    private val kv = mutableStateMapOf<String, String>().also { m ->
+        sp.all.forEach { (k, v) -> if (k.startsWith("kv_") && v != null) m[k.removePrefix("kv_")] = v.toString() }
+    }
+    fun str(k: String, d: String = ""): String = kv[k] ?: d
+    fun bool(k: String, d: Boolean = false): Boolean = kv[k]?.toBooleanStrictOrNull() ?: d
+    fun int(k: String, d: Int = 0): Int = kv[k]?.toIntOrNull() ?: d
+    fun long(k: String, d: Long = 0L): Long = kv[k]?.toLongOrNull() ?: d
+    fun put(k: String, v: Any) { kv[k] = v.toString(); sp.edit().putString("kv_$k", v.toString()).apply() }
+    fun strSet(k: String): Set<String> = str(k).split("\u001f").filter { it.isNotEmpty() }.toSet()
+    fun putStrSet(k: String, v: Set<String>) = put(k, v.joinToString("\u001f"))
 
     // --- Telegram / cloud ---
     var apiId by mutableStateOf(sp.getString("tg_api_id", "") ?: ""); private set

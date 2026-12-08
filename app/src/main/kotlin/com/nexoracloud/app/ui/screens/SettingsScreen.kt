@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nexoracloud.app.data.backup.AutoBackup
 import com.nexoracloud.app.ui.components.GlassSurface
 import com.nexoracloud.app.ui.components.groupShape
 import com.nexoracloud.app.ui.components.pressable
@@ -57,25 +58,23 @@ import com.nexoracloud.app.ui.theme.Nx
 private data class SettingRow(val icon: ImageVector, val title: String, val subtitle: String? = null, val route: String? = null)
 
 private val PengaturanRows = listOf(
-    SettingRow(Icons.Rounded.Settings, "Umum"),
-    SettingRow(Icons.Rounded.Shield, "Privasi & Keamanan", "PIN, biometrik, enkripsi"),
+    SettingRow(Icons.Rounded.Settings, "Umum", "Folder unggahan, tujuan", route = "general"),
+    SettingRow(Icons.Rounded.Shield, "Privasi & Keamanan", "Kunci aplikasi, enkripsi", route = "privacy"),
     SettingRow(Icons.Rounded.Palette, "Tampilan & Nuansa", "Tema, mode, animasi", route = "appearance"),
-    SettingRow(Icons.Rounded.Tune, "Perilaku", "Grid, urutan, auto-backup"),
-    SettingRow(Icons.Rounded.Storage, "Memori & Penyimpanan", "Cache & unduhan"),
+    SettingRow(Icons.Rounded.Tune, "Perilaku", "Konfirmasi hapus, brankas", route = "behavior"),
+    SettingRow(Icons.Rounded.Storage, "Memori & Penyimpanan", "Cache & pemakaian", route = "memory"),
 )
 private val CloudRows = listOf(
     SettingRow(Icons.Rounded.Send, "Telegram & Channel", "Login, tujuan, berkas cloud", route = "cloud"),
-    SettingRow(Icons.Rounded.Cloud, "Google Drive & Foto"),
-    SettingRow(Icons.Rounded.Code, "GitHub Repository"),
+    SettingRow(Icons.Rounded.Cloud, "Google Drive & GitHub", "Token, repo, unggah & unduh", route = "sources"),
     SettingRow(Icons.Rounded.SwapVert, "Transfer & Antrean", "Progres unggah & unduh", route = "transfers"),
-    SettingRow(Icons.Rounded.ContentCopy, "Deteksi Duplikat"),
-    SettingRow(Icons.Rounded.Delete, "Sampah"),
-    SettingRow(Icons.Rounded.History, "Riwayat Aktivitas"),
-    SettingRow(Icons.Rounded.PieChart, "Storage & Analitik"),
+    SettingRow(Icons.Rounded.ContentCopy, "Deteksi Duplikat", "Cloud & perangkat (SHA-256)", route = "duplicates"),
+    SettingRow(Icons.Rounded.Delete, "Sampah", "Pulihkan dalam 30 hari", route = "trash"),
+    SettingRow(Icons.Rounded.History, "Riwayat Aktivitas", route = "activity"),
+    SettingRow(Icons.Rounded.PieChart, "Storage & Analitik", "Jenis, tren, terbesar", route = "storage"),
 )
 private val AboutRows = listOf(
-    SettingRow(Icons.Rounded.Info, "Tentang", "Nexora Cloud 6.0.0-native"),
-    SettingRow(Icons.Rounded.Translate, "Terjemahan"),
+    SettingRow(Icons.Rounded.Info, "Tentang", "Nexora Cloud 6.0.0-native", route = "about"),
 )
 
 @Composable
@@ -156,7 +155,7 @@ fun SettingsScreen(padding: PaddingValues, onBack: () -> Unit, onRoute: (String)
             Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassSurface(
                     Modifier.weight(1f).height(64.dp), shape = RoundedCornerShape(topStart = t.radius, bottomStart = t.radius, topEnd = 8.dp, bottomEnd = 8.dp),
-                    onClick = { Toast.makeText(ctx, "Backup .nexora: sedang dipindah ke native", Toast.LENGTH_SHORT).show() },
+                    onClick = { onRoute("backup") },
                 ) {
                     Row(Modifier.padding(horizontal = 18.dp).height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Icon(Icons.Rounded.Storage, null, tint = t.accent)
@@ -167,7 +166,7 @@ fun SettingsScreen(padding: PaddingValues, onBack: () -> Unit, onRoute: (String)
                     Modifier.width(72.dp).height(64.dp)
                         .clip(RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = t.radius, bottomEnd = t.radius))
                         .background(t.accent)
-                        .pressable { Toast.makeText(ctx, "Cadangkan sekarang: sedang dipindah ke native", Toast.LENGTH_SHORT).show() },
+                        .pressable { AutoBackup.runNow(ctx); Toast.makeText(ctx, "Auto-backup dimulai di latar belakang", Toast.LENGTH_SHORT).show() },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.CloudUpload, null, tint = Color.White) }
             }
@@ -175,9 +174,9 @@ fun SettingsScreen(padding: PaddingValues, onBack: () -> Unit, onRoute: (String)
             Section("Pengaturan")
             Group(PengaturanRows, 1, onRoute)
             Section("Cloud & Alat")
-            Group(CloudRows, 3, onRoute)
+            Group(CloudRows, 6, onRoute)
             Section("Tentang & Pembaruan")
-            Group(AboutRows, 5, onRoute)
+            Group(AboutRows, 11, onRoute)
         }
     }
 }

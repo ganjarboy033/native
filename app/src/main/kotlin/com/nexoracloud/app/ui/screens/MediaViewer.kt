@@ -7,7 +7,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,19 +66,45 @@ private fun humanSize(b: Long): String = when {
 }
 
 @Composable
-private fun ZoomableImage(item: MediaItem, onTap: () -> Unit) {
-    var zoomed by remember { mutableStateOf(false) }
+private fun ZoomableImage(item: MediaItem, onTap: () -> Unit, onZoomChanged: (Boolean) -> Unit) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
     val off = Nx.tokens.motion == MotionLevel.OFF
-    val scale by animateFloatAsState(if (zoomed) 2.5f else 1f, nxSpring(off, 0.8f, 300f), label = "zoom")
+    val animScale by animateFloatAsState(scale, nxSpring(off, 0.85f, 400f), label = "zoom")
     Box(
-        Modifier.fillMaxSize().pointerInput(Unit) {
-            detectTapGestures(onTap = { onTap() }, onDoubleTap = { zoomed = !zoomed })
-        },
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { onTap() },
+                    onDoubleTap = {
+                        if (scale > 1.05f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f
+                        onZoomChanged(scale > 1.05f)
+                    },
+                )
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val zoom = event.calculateZoom()
+                        val pan = event.calculatePan()
+                        if (event.changes.size >= 2 || scale > 1.05f) {
+                            scale = (scale * zoom).coerceIn(1f, 5f)
+                            offset = if (scale > 1.02f) offset + pan else Offset.Zero
+                            onZoomChanged(scale > 1.05f)
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                    if (scale <= 1.05f) { scale = 1f; offset = Offset.Zero; onZoomChanged(false) }
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         MediaThumb(
             item, 1600,
-            Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale },
+            Modifier.fillMaxSize().graphicsLayer { scaleX = animScale; scaleY = animScale; translationX = offset.x; translationY = offset.y },
             ContentScale.Fit,
         )
     }
@@ -82,10 +115,11 @@ fun MediaViewer(items: List<MediaItem>, startIndex: Int, onClose: () -> Unit, on
     val t = Nx.tokens
     val pager = rememberPagerState(initialPage = startIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))) { items.size }
     var chrome by remember { mutableStateOf(true) }
+    var zoomed by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.94f))) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), pageSpacing = 12.dp, key = { items[it].id }) { page ->
-            ZoomableImage(items[page]) { chrome = !chrome }
+        HorizontalPager(pager, Modifier.fillMaxSize(), pageSpacing = 12.dp, userScrollEnabled = !zoomed, key = { items[it].id }) { page ->
+            ZoomableImage(items[page], onTap = { chrome = !chrome }, onZoomChanged = { zoomed = it })
         }
         val current = items.getOrNull(pager.currentPage)
 

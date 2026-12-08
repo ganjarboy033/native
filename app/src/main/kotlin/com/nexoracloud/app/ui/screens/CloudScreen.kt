@@ -54,7 +54,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexoracloud.app.Graph
 import com.nexoracloud.app.data.SettingsStore
+import com.nexoracloud.app.data.store.TrashEntry
 import com.nexoracloud.app.data.tdlib.CloudFile
+import com.nexoracloud.app.ui.components.FilePreviewDialog
+import java.io.File
 import com.nexoracloud.app.transfer.UploadRequest
 import com.nexoracloud.app.ui.components.GlassSurface
 import com.nexoracloud.app.ui.components.PrimaryButton
@@ -106,6 +109,30 @@ fun CloudScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var pendingDelete by remember { mutableStateOf<CloudFile?>(null) }
+    var preview by remember { mutableStateOf<Pair<CloudFile, File>?>(null) }
+    var previewLoading by remember { mutableStateOf<CloudFile?>(null) }
+    val trashed by Graph.trash.items.collectAsState()
+    val hidden = remember(trashed, settings.cloudChatId) { Graph.trash.hiddenIds(settings.cloudChatId) }
+    val shown = remember(files, hidden) { files.filter { it.messageId !in hidden } }
+
+    fun openPreview(f: CloudFile) {
+        scope.launch {
+            previewLoading = f
+            try {
+                val local = if (f.localPath.isNotEmpty() && File(f.localPath).isFile) File(f.localPath)
+                else File(Graph.td.downloadFile(f.fileId, f.name, f.mime, false) { _, _ -> }.localPath)
+                preview = f to local
+            } catch (e: Exception) {
+                Toast.makeText(ctx, e.message ?: "Gagal memuat pratinjau", Toast.LENGTH_LONG).show()
+            } finally { previewLoading = null }
+        }
+    }
+
+    fun moveToTrash(f: CloudFile) {
+        Graph.trash.add(TrashEntry(f.messageId, settings.cloudChatId, f.fileId, f.name, f.mime, f.sizeBytes, f.folder, System.currentTimeMillis()))
+        Graph.log.warn("${f.name} dipindah ke sampah")
+        Toast.makeText(ctx, "Dipindah ke Sampah", Toast.LENGTH_SHORT).show()
+    }
 
     LaunchedEffect(auth.ready, settings.cloudChatId, tick, reload) {
         if (!auth.ready) { files = emptyList(); return@LaunchedEffect }
@@ -198,7 +225,7 @@ fun CloudScreen(
 
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Berkas di Cloud (${files.size})", color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Text("Berkas di Cloud (${shown.size})", color = t.palette.text, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
                     Box(Modifier.size(40.dp).clip(CircleShape).pressable { reload++ }, contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.Refresh, "Muat ulang", tint = t.palette.muted)
                     }
@@ -211,7 +238,7 @@ fun CloudScreen(
             error?.let { msg ->
                 item { Text(msg, color = Color(0xFFDC2626), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp)) }
             }
-            if (!loading && error == null && files.isEmpty()) {
+            if (!loading && error == null && shown.isEmpty()) {
                 item {
                     Text(
                         "Belum ada berkas. Unggah dari sini, atau tekan lama foto di tab Foto lalu pilih Unggah.",
@@ -219,8 +246,8 @@ fun CloudScreen(
                     )
                 }
             }
-            itemsIndexed(files, key = { _, f -> f.messageId }) { i, f ->
-                GlassSurface(Modifier.fillMaxWidth().staggerIn(i), shape = RoundedCornerShape(20.dp)) {
+            itemsIndexed(shown, key = { _, f -> f.messageId }) { i, f ->
+                GlassSurface(Modifier.fillMaxWidth().staggerIn(i), shape = RoundedCornerShape(20.dp), onClick = { openPreview(f) }) {
                     Row(
                         Modifier.fillMaxWidth().padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -244,7 +271,7 @@ fun CloudScreen(
                             },
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.Rounded.Download, "Unduh", tint = t.accent) }
-                        Box(Modifier.size(44.dp).clip(CircleShape).pressable { pendingDelete = f }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(44.dp).clip(CircleShape).pressable { if (settings.bool("confirm_delete", true)) pendingDelete = f else moveToTrash(f) }, contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.Delete, "Hapus", tint = t.palette.muted)
                         }
                     }
@@ -256,22 +283,25 @@ fun CloudScreen(
     pendingDelete?.let { f ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text("Hapus dari Cloud?") },
-            text = { Text("\"${f.name}\" akan dihapus permanen dari channel Telegram.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    pendingDelete = null
-                    scope.launch {
-                        try {
-                            Graph.td.deleteMessages(settings.cloudChatId, listOf(f.messageId))
-                            files = files.filterNot { it.messageId == f.messageId }
-                        } catch (e: Exception) {
-                            Toast.makeText(ctx, e.message ?: "Gagal menghapus", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }) { Text("Hapus", color = Color(0xFFDC2626)) }
-            },
+            title = { Text("Pindahkan ke Sampah?") },
+            text = { Text("\"${f.name}\" disimpan di Sampah selama 30 hari lalu dihapus permanen dari channel Telegram. Anda bisa memulihkannya sebelum itu.") },
+            confirmButton = { TextButton(onClick = { pendingDelete = null; moveToTrash(f) }) { Text("Pindahkan", color = Color(0xFFDC2626)) } },
             dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Batal") } },
         )
+    }
+
+    previewLoading?.let { f ->
+        AlertDialog(
+            onDismissRequest = { },
+            confirmButton = { },
+            title = { Text("Memuat pratinjau…") },
+            text = { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) { CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 3.dp); Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
+        )
+    }
+
+    preview?.let { (f, file) ->
+        FilePreviewDialog(f.name, file, f.mime, onDismiss = { preview = null }) {
+            PrimaryButton("Unduh", { Graph.transfers.enqueueDownload(f); Toast.makeText(ctx, "Mengunduh ${f.name}", Toast.LENGTH_SHORT).show() }, Modifier.size(width = 150.dp, height = 52.dp))
+        }
     }
 }
